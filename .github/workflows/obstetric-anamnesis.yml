@@ -2,7 +2,8 @@ name: Obstetric anamnesis regression
 on:
   pull_request:
     paths:
-      - 'assets/js/anamnesis/obstetric.js'
+      - 'assets/js/anamnesis/**'
+      - 'scripts/anamnesis-specialty-parity-tests.mjs'
       - 'assets/js/app.js'
       - 'assets/css/app.css'
       - 'index.html'
@@ -22,5 +23,8 @@ jobs:
       - run: node --check assets/js/anamnesis/obstetric.js
       - run: node --check assets/js/app.js
       - run: node scripts/obstetric-anamnesis-tests.mjs
+      - run: node --check assets/js/anamnesis/specialty-parity.js
+      - run: node scripts/anamnesis-specialty-parity-tests.mjs
+      - run: npm run test:obstetric
       - run: npm run test:anamnesis-ui
       - run: npm run build

@@ -54,6 +54,7 @@ import {
   formatClinicalCorrelationAnswer,
   searchClinicalCorrelations
 } from "./anatomy/clinical-correlation-search.js?v=1";
+import { installSpecialtyParity, refreshSpecialtyParity } from "./anamnesis/specialty-parity.js?v=1";
 import { buildObstetricAnamnesisForm, prepareObstetricFormForData, updateObstetricUi, applyObstetricLanguage, mergeObstetricData, revealRecordedObstetricDetails } from "./anamnesis/obstetric.js?v=4";
 import {
   anatomyMuscleToLegacyRows,
@@ -9135,7 +9136,7 @@ function buildRepeaterRow(rowsId, index){
     if(col.anamKey) input.dataset.anamKey = col.anamKey;
     row.appendChild(input);
   });
-  if(rowsId === "medication-rows" || rowsId === "ped-medication-rows"){
+  if(cfg.columns.some(col => col.key === "drug")){
     const searchBtn = document.createElement("button");
     searchBtn.type = "button";
     searchBtn.className = "anam-remove-row anam-search-row";
@@ -9211,21 +9212,18 @@ function bindAllAnamnesisRepeaterButtons(){
   }
 }
 
-function initAnamnesisRepeaters(savedData){
+function initAnamnesisRepeaters(savedData, form = getActiveAnamnesisForm()){
   for(const cfg of ANAMNESIS_REPEATERS){
     const wrap = document.getElementById(cfg.rowsId);
-    if(!wrap) continue;
+    if(!wrap || (form && !form.contains(wrap))) continue;
     wrap.innerHTML = "";
-    let maxIndex = 0;
-    if(savedData){
-      const re = new RegExp(`^${cfg.prefix}_[a-z_]+_(\\d+)$`);
-      for(const key of Object.keys(savedData)){
-        const m = key.match(re);
-        if(m) maxIndex = Math.max(maxIndex, Number(m[1]) || 0);
-      }
+    const indices = new Set();
+    const pattern = new RegExp(`^${cfg.prefix}_[a-z_]+_(\\d+)$`);
+    for(const key of Object.keys(savedData || {})){
+      const match = key.match(pattern);
+      if(match && Number(match[1]) > 0) indices.add(Number(match[1]));
     }
-    const count = Math.max(1, maxIndex);
-    for(let i=1;i<=count;i++){
+    for(const i of (indices.size ? [...indices].sort((a,b)=>a-b) : [1])){
       const row = buildRepeaterRow(cfg.rowsId, i);
       if(row) wrap.appendChild(row);
     }
@@ -11913,6 +11911,7 @@ async function ensurePsychiatryAnamnesisFormBuilt(){
       loadPsychiatryTermExplanations()
     ]);
     renderPsychiatryAnamnesisForm(fields);
+    installAnamnesisWorkflowParity(form, "psychiatry");
     refreshAnamnesisInputMode();
     form.dataset.ready = "1";
     form.addEventListener("input", (event)=>{
@@ -11946,6 +11945,7 @@ function ensurePediatricsAnamnesisFormBuilt(){
   if(!form) return;
   if(form.dataset.ready === "1") return;
   renderPediatricsAnamnesisForm();
+  installAnamnesisWorkflowParity(form, "pediatrics");
   bindAllAnamnesisRepeaterButtons();
   applyAnamnesisTranslationsToDom();
   refreshAnamnesisInputMode();
@@ -12099,7 +12099,7 @@ function getAnamnesisReportControlValue(control){
 }
 
 function isAnamnesisReportControlEligible(control){
-  if(!control || !control.name || control.disabled || (control.readOnly && !control.closest("#anamnesis-obstetric-form")) || control.type === "hidden") return false;
+  if(!control || !control.name || control.disabled || (control.readOnly && !control.dataset.anamDerived && control.name !== "vital_bmi" && !control.closest("#anamnesis-obstetric-form")) || control.type === "hidden") return false;
   if(control.closest(".hidden, [hidden]")) return false;
   if(control.closest(".anam-psych-prompts")) return false;
   return true;
@@ -12781,6 +12781,19 @@ async function setAnamnesisFormTab(tab){
 }
 
 
+function installAnamnesisWorkflowParity(form, type){
+  installSpecialtyParity(form, type, document.getElementById("anamnesis-form"), {
+    register(rowsId, prefix){
+      const cfg = getRepeaterConfigByRowsId(rowsId);
+      if(cfg && !getRepeaterConfigByRowsId(prefix + rowsId)) ANAMNESIS_REPEATERS.push({ ...cfg, rowsId: prefix + cfg.rowsId, addId: prefix + cfg.addId, prefix: prefix + cfg.prefix });
+    },
+    onDobChange: syncAgeFromDob,
+    onHeaderChange: updateAnamnesisMobileHeaderPreview,
+    onProgress: updateAnamnesisDocumentationProgress
+  });
+  bindAllAnamnesisRepeaterButtons();
+}
+
 function ensureObstetricAnamnesisFormBuilt(){
   const form = document.getElementById("anamnesis-obstetric-form");
   if(!form || form.dataset.ready === "1") return;
@@ -12789,6 +12802,7 @@ function ensureObstetricAnamnesisFormBuilt(){
     else updateAnamnesisDocumentationProgress();
     scheduleAnamnesisSave();
   });
+  installAnamnesisWorkflowParity(form, "obstetric");
 }
 async function loadObstetricAnamnesisForm(data = null){
   ensureObstetricAnamnesisFormBuilt();
@@ -12799,7 +12813,9 @@ async function loadObstetricAnamnesisForm(data = null){
     rebuildAnamnesisSectionNavigator();
     scheduleAnamnesisSave();
   });
+  initAnamnesisRepeaters(data, form);
   if(data && typeof data === "object") applyAnamnesisData(form, data);
+  refreshSpecialtyParity(form, "obstetric");
   updateObstetricUi(form);
   revealRecordedObstetricDetails(form);
   syncAgeFromDob(form);
@@ -12812,7 +12828,9 @@ function clearObstetricAnamnesisForm(){
   const form = document.getElementById("anamnesis-obstetric-form");
   if(!form) return;
   prepareObstetricFormForData(form, {}, null);
+  initAnamnesisRepeaters(null, form);
   form.reset();
+  refreshSpecialtyParity(form, "obstetric");
   updateObstetricUi(form);
 }
 
@@ -12824,7 +12842,7 @@ async function loadInternalAnamnesisForm(data = null){
   }
   form.reset();
   if(!data || typeof data !== "object"){
-    initAnamnesisRepeaters(null);
+    initAnamnesisRepeaters(null, form);
     updatePlannedOperationVisibility();
     updatePmhAnaesthesiaVisibility(form);
     normalizeEmploymentSelection();
@@ -12846,7 +12864,7 @@ async function loadInternalAnamnesisForm(data = null){
     refreshAnamnesisInputMode();
     return;
   }
-  initAnamnesisRepeaters(data);
+  initAnamnesisRepeaters(data, form);
   applyAnamnesisData(form, data);
   // Backward compatibility: older saved records predate the explicit previous-operations Yes/No field.
   if(!Object.prototype.hasOwnProperty.call(data, "pmh_previous_operations")){
@@ -12888,11 +12906,10 @@ async function loadPsychiatryAnamnesisForm(data = null){
   await ensurePsychiatryAnamnesisFormBuilt();
   const form = document.getElementById("anamnesis-psychiatry-form");
   if(!form) return;
-  if(data){
-    applyAnamnesisData(form, data);
-  } else {
-    form.reset();
-  }
+  form.reset();
+  initAnamnesisRepeaters(data, form);
+  if(data) applyAnamnesisData(form, data);
+  refreshSpecialtyParity(form, "psychiatry");
   syncAgeFromDob(form);
   enhanceAnamnesisSections(form);
   await enhanceAnamnesisQuestionHelp(form);
@@ -12903,12 +12920,10 @@ async function loadPediatricsAnamnesisForm(data = null){
   ensurePediatricsAnamnesisFormBuilt();
   const form = document.getElementById("anamnesis-pediatrics-form");
   if(!form) return;
-  initAnamnesisRepeaters(data);
-  if(data){
-    applyAnamnesisData(form, data);
-  } else {
-    form.reset();
-  }
+  form.reset();
+  initAnamnesisRepeaters(data, form);
+  if(data) applyAnamnesisData(form, data);
+  refreshSpecialtyParity(form, "pediatrics");
   applyAnamnesisTranslationsToDom();
   updatePediatricsMedicationConditionalVisibility();
   updatePediatricsMedicationDetailsVisibility();
@@ -12982,6 +12997,16 @@ function upsertAnamnesisRecord(record){
   anamnesisPatientRecords.sort((a, b)=> String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
 }
 
+function mergeAnamnesisRepeaterData(previous, collected, form){
+  const result = {...(previous || {})};
+  for(const cfg of ANAMNESIS_REPEATERS){
+    if(!form.querySelector(`[id="${cfg.rowsId}"]`)) continue;
+    const pattern = new RegExp(`^${cfg.prefix}_[a-z_]+_\\d+$`);
+    for(const key of Object.keys(result)) if(pattern.test(key) && !(key in collected)) delete result[key];
+  }
+  return {...result, ...collected};
+}
+
 function saveAnamnesisForm(opts = {}){
   const { silent = false, forcedType = "" } = opts;
   const record = getActiveAnamnesisPatientRecord();
@@ -13017,7 +13042,7 @@ function saveAnamnesisForm(opts = {}){
       psychiatric: mergeSharedFieldsIntoData(existingBuckets.psychiatric, sharedFields),
       pediatrics: mergeSharedFieldsIntoData(existingBuckets.pediatrics, sharedFields),
       obstetric: mergeSharedFieldsIntoData(existingBuckets.obstetric, sharedFields),
-      [formType]: mergeSharedFieldsIntoData(formType === "obstetric" ? mergeObstetricData(existingBuckets[formType], collected) : { ...(existingBuckets[formType] || {}), ...collected }, sharedFields)
+      [formType]: mergeSharedFieldsIntoData(formType === "obstetric" ? mergeObstetricData(mergeAnamnesisRepeaterData(existingBuckets[formType], collected, form), collected) : mergeAnamnesisRepeaterData(existingBuckets[formType], collected, form), sharedFields)
     }
   });
 
@@ -13047,7 +13072,7 @@ function saveAnamnesisForm(opts = {}){
 function clearInternalAnamnesisForm(){
   const form = document.getElementById('anamnesis-form');
   if(form) form.reset();
-  initAnamnesisRepeaters(null);
+  if(form) initAnamnesisRepeaters(null, form);
   updatePlannedOperationVisibility();
   normalizeEmploymentSelection();
   normalizeMaritalSelection();
@@ -13063,13 +13088,12 @@ function clearInternalAnamnesisForm(){
 
 function clearPsychiatryAnamnesisForm(){
   const form = document.getElementById("anamnesis-psychiatry-form");
-  if(form) form.reset();
+  if(form){ form.reset(); initAnamnesisRepeaters(null, form); refreshSpecialtyParity(form, "psychiatry"); }
 }
 
 function clearPediatricsAnamnesisForm(){
   const form = document.getElementById("anamnesis-pediatrics-form");
-  if(form) form.reset();
-  initAnamnesisRepeaters(null);
+  if(form){ form.reset(); initAnamnesisRepeaters(null, form); refreshSpecialtyParity(form, "pediatrics"); }
 }
 
 function clearAnamnesisForm(){
