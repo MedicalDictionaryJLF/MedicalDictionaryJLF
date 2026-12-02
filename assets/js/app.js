@@ -2670,12 +2670,16 @@ function getExplicitAnamnesisQuestionPrompt(target, explicitLabel = ""){
     if(controls.length === 1) add(controls[0].name);
     add("ob_" + obField.dataset.obField);
   }
-  const field = target?.closest?.(".anam-psych-field, .anam-row, tbody tr");
+  const field = target?.closest?.(".anam-psych-field, .anam-psych-student-block, .anam-row, tbody tr");
   if(field) {
     const controls = [...field.querySelectorAll("input[name],textarea[name],select[name]")];
-    if(controls.length === 1) add(controls[0].name);
+    const names = [...new Set(controls.filter(control => !/(?:^|_)(?:notes?|comments?)$/.test(control.name)).map(control => control.name))];
+    if(names.length === 1) add(names[0]);
   }
   const pair = getAnamnesisQuestionLabelPair(target, explicitLabel);
+  // Pediatric measurements and shared history fields may reuse a reviewed internal prompt.
+  const name = String(target?.name || "");
+  if(/^ped_(vital_|spl_spine_|med_|blood_transfusion|planned_op)/.test(name)) add(name.replace(/^ped_/, ""));
   if(pair.en) add("label:" + pair.en);
   if(pair.sk) add("label:" + pair.sk);
   for(const key of keys){
@@ -2856,8 +2860,9 @@ function isAnamnesisQuestionHelpRelevant(target, explicitLabel = ""){
   const labelText = cleanAnamnesisQuestionLabelText(explicitLabel || target.textContent || "").toLowerCase();
 
   if(target.classList && target.classList.contains("anam-group-title")) return false;
-  if(name === "anamnesis_global_notes" || /(?:^|_)(?:notes?|comments?|summary|other_notes?)$/.test(name)) return false;
-  if(/(?:other\s*\/\s*notes|general notes|write your .*notes|optional response notes|additional notes|free notes)/i.test(placeholder)) return false;
+  if(name === "anamnesis_global_notes") return false;
+  if(/(?:^|_)(?:notes?|comments?|summary|other_notes?)$/.test(name) && !anamnesisQuestionPromptMap.has(normalizeAnamnesisQuestionKey(name))) return false;
+  if(/(?:other\s*\/\s*notes|general notes|write your .*notes|optional response notes|additional notes|free notes)/i.test(placeholder) && !anamnesisQuestionPromptMap.has(normalizeAnamnesisQuestionKey(name))) return false;
   if(/^(?:general|head & neck|cardiovascular|respiratory|gastrointestinal|genitourinary|neurological|musculoskeletal|endocrine|skin|haematological|hematological)$/i.test(labelText)) return false;
 
   if(target.matches && target.matches("strong") && target.closest){
@@ -2937,17 +2942,17 @@ function decorateAnamnesisQuestionControl(control){
   const tableRow = control.closest("tbody tr");
   if(tableRow){
     const rowLabel = tableRow.querySelector(":scope > td:first-child[data-anam-question-ready=\"1\"]");
-    if(rowLabel){
+    if(rowLabel && (control.type === "radio" || control.type === "checkbox" || !anamnesisQuestionPromptMap.has(normalizeAnamnesisQuestionKey(control.name)))){
       control.dataset.anamQuestionReady = "1";
       return;
     }
   }
   const placeholder = cleanAnamnesisQuestionLabelText(control.getAttribute("placeholder") || "");
   const controlName = String(control.name || "").trim().toLowerCase();
-  if(/^(notes?|other|details|reason|if yes details|add notes|enter value|optional response notes)$/i.test(placeholder)
+  if(!anamnesisQuestionPromptMap.has(normalizeAnamnesisQuestionKey(controlName)) && (/^(notes?|other|details|reason|if yes details|add notes|enter value|optional response notes)$/i.test(placeholder)
       || /(?:other\s*\/\s*notes|general notes|write your .*notes|additional notes|free notes)/i.test(placeholder)
       || controlName === "anamnesis_global_notes"
-      || /(?:^|_)(?:notes?|comments?|summary|other_notes?)$/.test(controlName)){
+      || /(?:^|_)(?:notes?|comments?|summary|other_notes?)$/.test(controlName))){
     control.dataset.anamQuestionReady = "1";
     return;
   }
@@ -3005,7 +3010,7 @@ function decorateAnamnesisTableRows(root){
 }
 
 function decorateAnamnesisGroupLabels(root){
-  root.querySelectorAll(".anam-row > span:first-child, .anam-row > strong:first-child, .anam-psych-field-label, .anam-question-label").forEach(label=>{
+  root.querySelectorAll(".anam-row > span:first-child, .anam-row > strong:first-child, .anam-psych-field-label, .anam-question-label, .anam-psych-prompt-line[data-anam-question-key]").forEach(label=>{
     decorateAnamnesisQuestionLabel(label);
   });
 }
@@ -10721,6 +10726,7 @@ function buildPsychiatryAnamnesisField(field, opts = {}){
 
   const visibleLabel = document.createElement("div");
   visibleLabel.className = "anam-psych-field-label";
+  visibleLabel.dataset.anamQuestionKey = name;
   const helpDescription = description && !normalizePsychiatryRole(description) ? description : "";
   visibleLabel.appendChild(renderTermWithHelp(labelText, { description: helpDescription }));
   if(clinician) visibleLabel.classList.add("anam-psych-clinician");
@@ -10878,6 +10884,7 @@ function buildYesNoNotesTable(sectionTitle, rows, prefix, opts = {}){
     const tr = document.createElement("tr");
     const labelCell = document.createElement("td");
     labelCell.textContent = label;
+    labelCell.dataset.anamQuestionKey = `${prefix}_${slug}`;
     if(rowKey) labelCell.dataset.anamKey = rowKey;
     const yesCell = document.createElement("td");
     yesCell.innerHTML = `<input type="radio" name="${prefix}_${slug}" value="yes" />`;
@@ -10913,6 +10920,7 @@ function buildPediatricsImmunizationSection(){
     const vaccineCell = document.createElement("td");
     vaccineCell.textContent = row.label;
     vaccineCell.dataset.anamKey = row.labelKey;
+    vaccineCell.dataset.anamQuestionKey = `ped_immun_${row.id}_given`;
     const ageCell = document.createElement("td");
     ageCell.textContent = row.age;
     if(row.ageKey) ageCell.dataset.anamKey = row.ageKey;
@@ -11491,6 +11499,7 @@ function appendPsychiatryPromptGuide(parent, promptFields, title = "Interview pr
     const item = document.createElement("li");
     item.className = "anam-psych-prompt-line";
     item.textContent = question;
+    item.dataset.anamQuestionKey = String(field.field_id || "");
     list.appendChild(item);
   }
   details.appendChild(list);
@@ -11503,6 +11512,7 @@ function appendPsychiatryStudentSummaryBlock(parent, opts = {}){
 
   const label = document.createElement("div");
   label.className = "anam-psych-field-label anam-psych-student-block-title";
+  label.dataset.anamQuestionKey = opts.name || "";
   label.appendChild(renderTermWithHelp(opts.label || "Clinical findings", { description: opts.description || "" }));
   wrap.appendChild(label);
 
