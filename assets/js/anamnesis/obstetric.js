@@ -132,8 +132,6 @@ function value(form, name) {
 function makeField(def, override = '') {
   const host = el('div', 'anam-row anam-ob-field');
   host.dataset.obField = def.key;
-  host.dataset.obHelpEn = 'Ask about ' + def.en.toLowerCase() + '. Record the answer and relevant timing or details; do not assume a negative answer.';
-  host.dataset.obHelpSk = 'Opýtajte sa na: ' + def.sk + '. Zaznamenajte odpoveď, čas a relevantné podrobnosti; nepredpokladajte negatívnu odpoveď.';
   const strong = translated(el('span'), def.en, def.sk);
   strong.classList.add('anam-ob-label');
   host.appendChild(strong);
