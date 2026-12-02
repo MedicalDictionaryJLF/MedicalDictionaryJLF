@@ -2664,7 +2664,7 @@ function getExplicitAnamnesisQuestionPrompt(target, explicitLabel = ""){
   add(target?.dataset?.anamQuestionKey);
   add(target?.dataset?.anamKey);
   add(target?.closest?.("[data-anam-key]")?.dataset?.anamKey);
-  const obField = target?.closest?.("[data-ob-field]");
+  const obField = !target?.name || target.name.startsWith("ob_") ? target?.closest?.("[data-ob-field]") : null;
   if(obField) {
     add(obField.querySelector("input[name],textarea[name],select[name]")?.name);
     add("ob_" + obField.dataset.obField);
@@ -2682,90 +2682,6 @@ function getExplicitAnamnesisQuestionPrompt(target, explicitLabel = ""){
     if(prompt) return prompt;
   }
   return null;
-}
-
-function getGenericAnamnesisFollowups(target, clinical = false){
-  if(clinical){
-    return {
-      en: ["Document the relevant positive and negative findings.", "Compare with the expected normal finding and note severity or asymmetry where relevant."],
-      sk: ["Zaznamenajte relevantné pozitívne aj negatívne nálezy.", "Porovnajte s očakávaným normálnym nálezom a podľa potreby uveďte závažnosť alebo asymetriu."]
-    };
-  }
-  const name = String(target && target.name || "").toLowerCase();
-  if(!name) return { en: [], sk: [] };
-  if(/^(ros_|ped_ros_|hpi_|ped_hpi_)/.test(name)){
-    return {
-      en: ["When did it start?", "How often does it happen and how long does it last?", "How severe is it?", "What makes it better or worse?", "Has it changed over time?"],
-      sk: ["Kedy sa to začalo?", "Ako často sa to objavuje a ako dlho to trvá?", "Aká je závažnosť?", "Čo to zlepšuje alebo zhoršuje?", "Zmenilo sa to v priebehu času?"]
-    };
-  }
-  if(/^(pmh_|ped_pmh_|ped_family_|family_)/.test(name)){
-    return {
-      en: ["When was it diagnosed or first noticed?", "How is it currently treated or followed?", "Is it well controlled?", "Has it caused complications or hospital admissions?"],
-      sk: ["Kedy bolo ochorenie diagnostikované alebo prvýkrát zistené?", "Ako sa v súčasnosti lieči alebo sleduje?", "Je dobre kontrolované?", "Spôsobilo komplikácie alebo hospitalizácie?"]
-    };
-  }
-  if(/^(med_|ped_med_|allerg|blood_transfusion)/.test(name)){
-    return {
-      en: ["What exactly was taken or given?", "What dose or amount and how often?", "When was the last dose or exposure?", "Were there any adverse effects or reactions?"],
-      sk: ["Čo presne pacient užil alebo dostal?", "V akej dávke alebo množstve a ako často?", "Kedy bola posledná dávka alebo expozícia?", "Vyskytli sa nežiaduce účinky alebo reakcie?"]
-    };
-  }
-  if(/^(social_|epi_|abuse_|ped_social_|ped_substance_|ped_headsss_)/.test(name)){
-    return {
-      en: ["Can you tell me more about that?", "How often or to what extent?", "Has it affected health, daily functioning, school, work or relationships?"],
-      sk: ["Môžete mi o tom povedať viac?", "Ako často alebo v akej miere?", "Ovplyvnilo to zdravie, každodenné fungovanie, školu, prácu alebo vzťahy?"]
-    };
-  }
-  if(/^(gyn_|sexual_)/.test(name)){
-    return {
-      en: ["When did this last occur or change?", "Is there pain, bleeding or another associated symptom?", "Is pregnancy possible or relevant to the current problem?"],
-      sk: ["Kedy sa to naposledy vyskytlo alebo zmenilo?", "Je prítomná bolesť, krvácanie alebo iný pridružený príznak?", "Je možné tehotenstvo alebo je relevantné k aktuálnemu problému?"]
-    };
-  }
-  if(/^ped_/.test(name)){
-    return {
-      en: ["When was this first noticed?", "Is it different from the child's usual baseline?", "How does it affect feeding, sleep, play, school or development?"],
-      sk: ["Kedy ste si to prvýkrát všimli?", "Je to odlišné od bežného stavu dieťaťa?", "Ako to ovplyvňuje kŕmenie, spánok, hru, školu alebo vývin?"]
-    };
-  }
-  return { en: [], sk: [] };
-}
-
-function buildFallbackAnamnesisQuestionPrompt(target, explicitLabel = ""){
-  const pair = getAnamnesisQuestionLabelPair(target, explicitLabel);
-  if(!pair.en && !pair.sk) return null;
-  const clinical = isClinicalAnamnesisQuestionTarget(target);
-  const enLabel = pair.en || pair.sk;
-  const skLabel = pair.sk || pair.en;
-  const generic = getGenericAnamnesisFollowups(target, clinical);
-  if(clinical){
-    return {
-      en: "Assess: " + enLabel + ".",
-      sk: "Zhodnoťte: " + skLabel + ".",
-      kind: "clinical",
-      followupsEn: generic.en,
-      followupsSk: generic.sk,
-      positiveEn: [],
-      positiveSk: []
-    };
-  }
-  const prompt = /[?]$/.test(String(explicitLabel || "").trim())
-    ? String(explicitLabel || "").trim()
-    : "Ask about: " + enLabel + ".";
-  return {
-    en: prompt,
-    sk: "Spýtajte sa na: " + skLabel + ".",
-    kind: "patient",
-    followupsEn: generic.en,
-    followupsSk: generic.sk,
-    positiveEn: [],
-    positiveSk: []
-  };
-}
-
-function resolveAnamnesisQuestionPrompt(target, explicitLabel = ""){
-  return getExplicitAnamnesisQuestionPrompt(target, explicitLabel);
 }
 
 function ensureAnamnesisQuestionPopover(){
