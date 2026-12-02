@@ -2666,7 +2666,8 @@ function getExplicitAnamnesisQuestionPrompt(target, explicitLabel = ""){
   add(target?.closest?.("[data-anam-key]")?.dataset?.anamKey);
   const obField = !target?.name || target.name.startsWith("ob_") ? target?.closest?.("[data-ob-field]") : null;
   if(obField) {
-    add(obField.querySelector("input[name],textarea[name],select[name]")?.name);
+    const controls = [...obField.querySelectorAll("input[name],textarea[name],select[name]")];
+    if(controls.length === 1) add(controls[0].name);
     add("ob_" + obField.dataset.obField);
   }
   const field = target?.closest?.(".anam-psych-field, .anam-row, tbody tr");
