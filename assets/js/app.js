@@ -2545,7 +2545,9 @@ async function loadAnamnesisQuestionPrompts(){
       followupsEn: parseAnamnesisPromptList(row.english_followups),
       followupsSk: parseAnamnesisPromptList(row.slovak_followups),
       positiveEn: parseAnamnesisPromptList(row.english_if_positive),
-      positiveSk: parseAnamnesisPromptList(row.slovak_if_positive)
+      positiveSk: parseAnamnesisPromptList(row.slovak_if_positive),
+      guidanceEn: parseAnamnesisPromptList(row.english_guidance),
+      guidanceSk: parseAnamnesisPromptList(row.slovak_guidance)
     });
   }
   return anamnesisQuestionPromptMap.size > 0;
@@ -2648,29 +2650,36 @@ function isClinicalAnamnesisQuestionTarget(target){
 }
 
 function getExplicitAnamnesisQuestionPrompt(target, explicitLabel = ""){
-  const obPrompt = target?.closest?.('[data-ob-help-en]');
-  if(obPrompt){
-    return { en: obPrompt.dataset.obHelpEn, sk: obPrompt.dataset.obHelpSk, kind: 'history', followupsEn: [], followupsSk: [], positiveEn: [], positiveSk: [] };
-  }
   const keys = [];
-  if(target && target.name) keys.push(normalizeAnamnesisQuestionKey(target.name));
-  if(target && target.dataset && target.dataset.anamQuestionKey) keys.push(normalizeAnamnesisQuestionKey(target.dataset.anamQuestionKey));
-  if(target && target.dataset && target.dataset.anamKey) keys.push(normalizeAnamnesisQuestionKey(target.dataset.anamKey));
-  const keyed = target && target.closest ? target.closest("[data-anam-key]") : null;
-  if(keyed && keyed.dataset && keyed.dataset.anamKey) keys.push(normalizeAnamnesisQuestionKey(keyed.dataset.anamKey));
+  const add = value => {
+    const key = normalizeAnamnesisQuestionKey(value);
+    if(!key) return;
+    keys.push(key);
+    const canonical = key.replace(/^ob_(preg|fetus|baby|visit|test|med|allergy|procedure)_\d+_/, "ob_$1_").replace(/_\d+$/, "");
+    if(canonical !== key) keys.push(canonical);
+    const structured = canonical.replace(/^(ped|psych|ob)_struct_/, "$1_");
+    if(structured !== canonical) keys.push(structured);
+  };
+  add(target?.name);
+  add(target?.dataset?.anamQuestionKey);
+  add(target?.dataset?.anamKey);
+  add(target?.closest?.("[data-anam-key]")?.dataset?.anamKey);
+  const obField = target?.closest?.("[data-ob-field]");
+  if(obField) {
+    add(obField.querySelector("input[name],textarea[name],select[name]")?.name);
+    add("ob_" + obField.dataset.obField);
+  }
+  const field = target?.closest?.(".anam-psych-field, .anam-row, tbody tr");
+  if(field) {
+    const controls = [...field.querySelectorAll("input[name],textarea[name],select[name]")];
+    if(controls.length === 1) add(controls[0].name);
+  }
   const pair = getAnamnesisQuestionLabelPair(target, explicitLabel);
-  if(pair.en) keys.push("label:" + normalizeAnamnesisQuestionKey(pair.en));
-  if(pair.sk) keys.push("label:" + normalizeAnamnesisQuestionKey(pair.sk));
+  if(pair.en) add("label:" + pair.en);
+  if(pair.sk) add("label:" + pair.sk);
   for(const key of keys){
     const prompt = anamnesisQuestionPromptMap.get(key);
-    if(prompt){
-      const generic = getGenericAnamnesisFollowups(target, prompt.kind === "clinical");
-      return {
-        ...prompt,
-        followupsEn: prompt.followupsEn.length ? prompt.followupsEn : generic.en,
-        followupsSk: prompt.followupsSk.length ? prompt.followupsSk : generic.sk
-      };
-    }
+    if(prompt) return prompt;
   }
   return null;
 }
@@ -2756,7 +2765,7 @@ function buildFallbackAnamnesisQuestionPrompt(target, explicitLabel = ""){
 }
 
 function resolveAnamnesisQuestionPrompt(target, explicitLabel = ""){
-  return getExplicitAnamnesisQuestionPrompt(target, explicitLabel) || buildFallbackAnamnesisQuestionPrompt(target, explicitLabel);
+  return getExplicitAnamnesisQuestionPrompt(target, explicitLabel);
 }
 
 function ensureAnamnesisQuestionPopover(){
@@ -2904,6 +2913,7 @@ function openAnamnesisQuestionPopover(button, anchor, prompt){
 
   appendQuestionBranch("Follow-up questions", prompt.followupsEn || [], prompt.followupsSk || [], "followup");
   appendQuestionBranch(prompt.kind === "clinical" ? "If abnormal" : "If positive / relevant", prompt.positiveEn || [], prompt.positiveSk || [], "positive");
+  appendQuestionBranch("Student guidance / Poznámky pre študenta", prompt.guidanceEn || [], prompt.guidanceSk || [], "guidance");
 
   if(anamnesisQuestionActiveButton && anamnesisQuestionActiveButton !== button){
     anamnesisQuestionActiveButton.setAttribute("aria-expanded", "false");
@@ -2951,7 +2961,7 @@ function createAnamnesisQuestionHelpButton(target, explicitLabel = ""){
   button.textContent = "?";
   button.__anamQuestionPrompt = prompt;
   button.__anamQuestionLabel = labelPair;
-  button.dataset.anamQuestionKey = String(target && target.dataset && target.dataset.anamQuestionKey || target && target.name || target && target.dataset && target.dataset.anamKey || labelPair.en || labelPair.sk || "");
+  button.dataset.anamQuestionKey = String(prompt.key || target && target.dataset && target.dataset.anamQuestionKey || target && target.name || target && target.dataset && target.dataset.anamKey || labelPair.en || labelPair.sk || "");
   button.setAttribute("aria-label", prompt.kind === "clinical"
     ? "Show assessment prompt in English and Slovak"
     : "Show suggested question in English and Slovak");
@@ -3206,7 +3216,7 @@ function renderAnamnesisQuestionGuide(){
     const details = document.createElement("details");
     details.className = "anam-question-guide-item";
     const summary = document.createElement("summary");
-    summary.textContent = row.label.en || row.label.sk || row.prompt.en || row.prompt.sk || "Question";
+    summary.textContent = row.prompt.en || row.prompt.sk || "Question";
     details.appendChild(summary);
     const body = document.createElement("div");
     body.className = "anam-question-guide-item-body";
@@ -3238,6 +3248,7 @@ function renderAnamnesisQuestionGuide(){
     };
     addBranch("Follow-up questions", row.prompt.followupsEn || [], row.prompt.followupsSk || []);
     addBranch(row.prompt.kind === "clinical" ? "If abnormal" : "If positive / relevant", row.prompt.positiveEn || [], row.prompt.positiveSk || []);
+    addBranch("Student guidance / Poznámky pre študenta", row.prompt.guidanceEn || [], row.prompt.guidanceSk || []);
     details.appendChild(body);
     list.appendChild(details);
   }
