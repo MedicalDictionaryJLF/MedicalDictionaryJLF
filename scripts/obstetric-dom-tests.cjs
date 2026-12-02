@@ -5,11 +5,22 @@ const {JSDOM} = require('jsdom');
  const dom = new JSDOM('<html lang="en"><form id="anamnesis-obstetric-form"></form></html>', {runScripts:'outside-only',url:'https://example.test'});
  const {window}=dom; global.document=window.document; global.window=window;
  const core = fs.readFileSync('assets/js/app.js','utf8');
- const functions = ['enhanceAnamnesisSections','collectAnamnesisData','applyAnamnesisData','normalizeAnamnesisReportText','getAnamnesisReportTextWithoutControls','humanizeAnamnesisFieldName','getAnamnesisReportTableLabel','getAnamnesisReportOptionLabel','getAnamnesisReportContextLabel','getAnamnesisReportControlValue','isAnamnesisReportControlEligible','getAnamnesisReportSectionTitle','collectAnamnesisReportSectionEntries','getAnamnesisReportFormValue','buildStructuredAnamnesisReport','isAnamnesisSectionVisible','getExplicitAnamnesisQuestionPrompt','isAnamnesisQuestionHelpRelevant','createAnamnesisQuestionHelpButton','decorateAnamnesisQuestionControl','decorateAnamnesisQuestionLabel','decorateAnamnesisGroupLabels'];
+ const functions = ['enhanceAnamnesisSections','collectAnamnesisData','applyAnamnesisData','normalizeAnamnesisReportText','getAnamnesisReportTextWithoutControls','humanizeAnamnesisFieldName','getAnamnesisReportTableLabel','getAnamnesisReportOptionLabel','getAnamnesisReportContextLabel','getAnamnesisReportControlValue','isAnamnesisReportControlEligible','getAnamnesisReportSectionTitle','collectAnamnesisReportSectionEntries','getAnamnesisReportFormValue','buildStructuredAnamnesisReport','isAnamnesisSectionVisible','normalizeAnamnesisQuestionKey','getExplicitAnamnesisQuestionPrompt','isAnamnesisQuestionHelpRelevant','createAnamnesisQuestionHelpButton','decorateAnamnesisQuestionControl','decorateAnamnesisQuestionLabel','decorateAnamnesisGroupLabels'];
  for(const name of functions){
    const start=core.indexOf('function '+name+'('); const end=core.indexOf('\n}\n',start)+2;
    assert(start>=0 && end>start,name);
    window.eval(core.slice(start,end));
+ }
+ const {parseCSVLines,rowsToObjects}=await import('../assets/js/services/csv-utils.js');
+ const rows=rowsToObjects(parseCSVLines(fs.readFileSync('data/app_language/anamnesis_question_prompts.csv','utf8')));
+ window.anamnesisQuestionPromptMap=new Map(rows.map(row=>[window.normalizeAnamnesisQuestionKey(row.key),{
+   key:row.key,en:row.english_question,sk:row.slovak_question,kind:row.kind,
+   followupsEn:row.english_followups.split('||').filter(Boolean),followupsSk:row.slovak_followups.split('||').filter(Boolean),
+   positiveEn:row.english_if_positive.split('||').filter(Boolean),positiveSk:row.slovak_if_positive.split('||').filter(Boolean)
+ }]));
+ assert.equal(window.anamnesisQuestionPromptMap.size,rows.length,'Unique question keys');
+ for(const row of rows){
+   assert.ok(row.english_question.endsWith('?')&&row.slovak_question.endsWith('?'),row.key);
  }
  window.ob=await import('../assets/js/anamnesis/obstetric.js');
  const results=window.eval(`(()=>{
@@ -106,6 +117,9 @@ const {JSDOM} = require('jsdom');
   const pain=hpi.querySelector('[data-ob-field="ws_pain_character"]');
   check(pain.querySelectorAll('.anam-question-help-button').length===1,'Checkbox row has one help button instead of one per option');
   check(hpi.querySelectorAll('[data-ob-socrates-facts] .anam-question-help-button').length===6,'Short facts use native inline question help');
+  check(pain.querySelector('.anam-question-help-button').__anamQuestionPrompt.en.startsWith('How would you describe the pain'),'Pain help uses authored question');
+  check([...hpi.querySelectorAll('.anam-question-help-button')].every(b=>b.__anamQuestionPrompt.en.endsWith('?')&&b.__anamQuestionPrompt.sk.endsWith('?')),'All HPI help is bilingual question wording');
+  check(getExplicitAnamnesisQuestionPrompt(f.elements.namedItem('ob_baby_1_weight')).key==='ob_baby_weight','Repeater resolves canonical authored question');
   const helpCount=hpi.querySelectorAll('.anam-question-help-button').length;
   document.documentElement.lang='sk';ob.applyObstetricLanguage(f);
   check(hpi.querySelectorAll('.anam-question-help-button').length===helpCount,'Changing language preserves question-help buttons');
